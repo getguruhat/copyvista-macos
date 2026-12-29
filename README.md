@@ -2,6 +2,8 @@
 
 **Capture it. Mark it up. Find it later.**
 
+**[Download for Mac](https://github.com/getguruhat/copyvista-macos/releases/latest)** · [Website](https://guruhat.com/apps/copyvista/?ref=github) · [Windows version](https://github.com/getguruhat/copyvista-windows)
+
 ![CopyVista menu panel](docs/menu.png)
 
 CopyVista is a native macOS screenshot tool from GuruHat. Press **⌘⇧2**, drag over anything, draw on it, then copy or save. When you save, Apple's on-device models read the screenshot and give the file a descriptive name and a category folder, such as `Documents/Acme invoice 4821 total due.png`.
@@ -17,7 +19,7 @@ Built with Swift, SwiftUI and AppKit. No accounts, cloud service, analytics, or 
 
 ## Install
 
-1. Open the DMG and drag CopyVista to Applications.
+1. [Download the DMG](https://github.com/getguruhat/copyvista-macos/releases/latest), open it and drag CopyVista to Applications.
 2. CopyVista isn't notarized by Apple, so macOS blocks it the first time. Open **System Settings → Privacy & Security** and click **Open Anyway**.
 
 ## Features
