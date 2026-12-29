@@ -6,19 +6,34 @@
 
 CopyVista is a native macOS screenshot tool from GuruHat. Press **⌘⇧2**, drag over anything, draw on it, then copy or save. When you save, Apple's on-device models read the screenshot and give the file a descriptive name and a category folder, such as `Documents/Acme invoice 4821 total due.png`.
 
-Built with Swift, SwiftUI and AppKit. No accounts, cloud service, analytics, or runtime dependencies. Everything, including the naming, happens on your Mac.
+Built with Swift, SwiftUI and AppKit. No accounts, cloud service, analytics, or runtime dependencies. Capture, naming and text reading happen on your Mac.
+
+![Marking up a capture](docs/capture.png)
+
+## Requirements
+
+- macOS 14 or later on Apple silicon.
+- AI file naming needs macOS 26 or later with Apple Intelligence turned on. Without it CopyVista still names files from the text on screen.
+
+## Install
+
+1. Open the DMG and drag CopyVista to Applications.
+2. CopyVista isn't notarized by Apple, so macOS blocks it the first time. Open **System Settings → Privacy & Security** and click **Open Anyway**.
 
 ## Features
 
 - Lightshot-style capture: drag to select, then move or resize the selection with its handles.
-- Rectangle, ellipse, arrow, line, pen, highlighter and text tools, six colours and three stroke sizes. Hold **Shift** for squares, circles and 45° lines.
+- Rectangle, ellipse, arrow, line, pen, highlighter and text tools, eight colours and stroke sizes. Hold **Shift** for squares, circles and 45° lines.
+- **Pixelate** hides passwords, keys or faces.
+- **Aspect ratios** (1:1, 4:5, 3:4, 9:16, 16:9) lock the shape of the selection.
 - **Magnifier** zooms in on a detail: drag over it and a rounded, framed zoomed copy appears, with a 1.5x to 6x stepper next to the tools.
 - **Your toolbar, your way:** Settings → Toolbar has a checkmark for every tool and action, so the capture toolbar only shows what you use.
 - **Cut out** removes the background around the main subject in your selection (Apple's on-device Vision "lift subject" model), so you can copy or save it as a transparent PNG. Click it again, or press ⌘Z, to put the background back.
 - **Copy** to the clipboard or **Save** to disk. ⌘C, ⌘S, ⌘Z and Esc work too.
 - Files are named from what's in the screenshot using Vision (text and object recognition) and the Apple Intelligence on-device model. Without Apple Intelligence it falls back to the biggest text on screen plus the app name.
 - Optional category folders (Code, Web, Chat, Documents, …) inside the save folder.
-- ServerHat-style menu panel with recent screenshots, a Settings and About window, light, dark or system appearance, and launch at login.
+- Menu-bar panel with recent screenshots, a Settings and About window, light, dark or system appearance, and launch at login.
+- **Update check:** CopyVista asks GitHub for the latest release a minute after launch and then once a day, and offers the download. It never installs anything by itself.
 
 ## Use
 
@@ -80,7 +95,7 @@ Handy checks that need no permissions:
 ```sh
 CopyVista.app/Contents/MacOS/CopyVista --selftest out.png   # annotation drawing and AI naming
 CopyVista.app/Contents/MacOS/CopyVista --selftest-redact out.png   # redaction and preset merging
-CopyVista.app/Contents/MacOS/CopyVista --render docs        # renders the panel and Settings to PNGs
+CopyVista.app/Contents/MacOS/CopyVista --render /tmp/shots  # renders the panel, Settings and overlay to PNGs
 ```
 
 `make-icon.swift` redraws the app icon.
