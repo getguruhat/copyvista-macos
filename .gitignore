@@ -1,0 +1,4 @@
+.build/
+CopyVista.app/
+*.dmg
+.DS_Store
