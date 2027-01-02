@@ -222,9 +222,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             do {
                 let shots = try await ScreenGrabber.grabAll()
                 guard !shots.isEmpty else { failPending("No screen could be captured."); return }
-                let s = CaptureSession(shots: shots, appName: appName, hint: hint) { [weak self] annotated, clean, action, app in
+                let s = CaptureSession(shots: shots, appName: appName, hint: hint) { [weak self] annotated, readable, action, app in
                     self?.session = nil
-                    self?.finish(annotated: annotated, clean: clean, action: action, appName: app)
+                    self?.finish(annotated: annotated, readable: readable, action: action, appName: app)
                 }
                 session = s
                 s.start()
@@ -235,10 +235,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
-    private func finish(annotated: CGImage?, clean: CGImage?, action: OverlayAction, appName: String?) {
+    private func finish(annotated: CGImage?, readable: CGImage?, action: OverlayAction, appName: String?) {
         let request = pendingRequest
         pendingRequest = nil
-        guard action != .cancel, let annotated, let clean else {
+        guard action != .cancel, let annotated, let readable else {
             if let request { respond(request.id, ["status": "cancelled"]) }
             return
         }
@@ -255,7 +255,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if action == .save, prefs.copyOnSave { Saver.copyToClipboard(annotated) }
         Toast.shared.show(prefs.useAI ? "Reading your screenshot…" : "Saving…", symbol: "sparkles", autoHide: nil)
         Task { @MainActor in
-            let reading = await AINamer.read(clean)
+            let reading = await AINamer.read(readable)
             var info = ScreenshotInfo(name: Saver.timestampName(), category: "", usedAppleIntelligence: false)
             if prefs.useAI { info = await AINamer.analyze(reading: reading, appName: appName) }
             do {
@@ -284,6 +284,10 @@ if CommandLine.arguments.dropFirst().contains("--mcp") {
     SelfTest.cutout(input: CommandLine.arguments[i + 1], output: CommandLine.arguments[i + 2])
 } else if CommandLine.arguments.contains("--selftest-shadow") {
     SelfTest.shadow()
+} else if CommandLine.arguments.contains("--selftest-pixelate") {
+    // The capture view must stay on the main thread, which dispatchMain() would give up.
+    Task { @MainActor in exit(await SelfTest.pixelate() ? 0 : 1) }
+    RunLoop.main.run()
 } else if CommandLine.arguments.contains("--selftest-redact") {
     SelfTest.redact()
 } else if CommandLine.arguments.contains("--selftest") {

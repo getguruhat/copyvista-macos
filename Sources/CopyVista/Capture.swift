@@ -48,7 +48,7 @@ final class CaptureSession: OverlayDelegate {
     private let appName: String?
     private let onFinish: (CGImage?, CGImage?, OverlayAction, String?) -> Void
 
-    /// onFinish(annotatedImage, cleanImage, action, frontmostAppName)
+    /// onFinish(annotatedImage, readableImage, action, frontmostAppName). The readable image is for naming and search.
     init(shots: [(screen: NSScreen, image: CGImage)], appName: String?, hint: String? = nil,
          onFinish: @escaping (CGImage?, CGImage?, OverlayAction, String?) -> Void) {
         self.appName = appName
@@ -88,14 +88,14 @@ final class CaptureSession: OverlayDelegate {
     }
 
     func overlay(_ view: OverlayView, perform action: OverlayAction) {
-        var annotated: CGImage?, clean: CGImage?
+        var annotated: CGImage?, readable: CGImage?
         if action != .cancel {
             annotated = view.renderImage(annotated: true)
-            clean = view.renderImage(annotated: false)
+            readable = view.renderReadable()
         }
         NSCursor.pop()
         windows.forEach { $0.orderOut(nil); $0.contentView = nil }
         windows.removeAll()
-        onFinish(annotated, clean, action, appName)
+        onFinish(annotated, readable, action, appName)
     }
 }

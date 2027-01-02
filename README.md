@@ -86,7 +86,7 @@ What it can and can't do:
 ## Build
 
 ```sh
-./build-app.sh            # CopyVista.app and CopyVista-1.0.0-Installer.dmg
+./build-app.sh            # CopyVista.app and CopyVista-1.0.1-Installer.dmg
 ./build-app.sh --install  # also copies to /Applications
 ```
 
@@ -97,6 +97,7 @@ Handy checks that need no permissions:
 ```sh
 CopyVista.app/Contents/MacOS/CopyVista --selftest out.png   # annotation drawing and AI naming
 CopyVista.app/Contents/MacOS/CopyVista --selftest-redact out.png   # redaction and preset merging
+CopyVista.app/Contents/MacOS/CopyVista --selftest-pixelate outdir   # pixelated text stays out of names and search
 CopyVista.app/Contents/MacOS/CopyVista --render /tmp/shots  # renders the panel, Settings and overlay to PNGs
 ```
 

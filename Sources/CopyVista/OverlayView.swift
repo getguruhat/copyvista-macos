@@ -122,8 +122,8 @@ final class OverlayView: NSView, NSTextFieldDelegate {
 
         NSGraphicsContext.saveGraphicsState()
         NSBezierPath(rect: selection).addClip()
-        annotations.forEach { $0.draw() }
-        current?.draw()
+        annotations.forEach { $0.draw(in: annotations) }
+        current?.draw(in: annotations)
         if let c = current, c.kind == .magnifier || c.kind == .pixelate {
             let outline = NSBezierPath(rect: c.rect)
             outline.setLineDash([5, 4], count: 2, phase: 0)
@@ -455,6 +455,13 @@ final class OverlayView: NSView, NSTextFieldDelegate {
         needsDisplay = true
     }
 
+    func debugAddShape(_ kind: Annotation.Kind, _ area: CGRect) {
+        let a = Annotation(kind: kind, color: color, width: lineWidth, start: area.origin)
+        a.end = CGPoint(x: area.origin.x + area.size.width, y: area.origin.y + area.size.height)
+        annotations.append(a)
+        needsDisplay = true
+    }
+
     func debugOpenPalette() { toolbar?.openPalette() }
     func debugOpenAspect() { toolbar?.openAspect() }
 
@@ -661,6 +668,31 @@ final class OverlayView: NSView, NSTextFieldDelegate {
 
     /// Renders the selected region at native pixel resolution.
     func renderImage(annotated: Bool) -> CGImage? {
+        guard let (ctx, sel) = renderSelection(cutOut: annotated) else { return nil }
+        if annotated {
+            flipToViewPoints(ctx, sel)
+            NSGraphicsContext.saveGraphicsState()
+            NSGraphicsContext.current = NSGraphicsContext(cgContext: ctx, flipped: true)
+            annotations.forEach { $0.draw(in: annotations) }
+            NSGraphicsContext.restoreGraphicsState()
+        }
+        return ctx.makeImage()
+    }
+
+    /// The only picture naming and the search index may read: no annotations to get in the way of text
+    /// recognition, and nothing the saved picture hides by pixelating or cutting out. Pixelated areas are
+    /// painted solid, because text recognition can sometimes read through a mosaic.
+    func renderReadable() -> CGImage? {
+        guard let (ctx, sel) = renderSelection(cutOut: true) else { return nil }
+        flipToViewPoints(ctx, sel)
+        ctx.setShouldAntialias(false)
+        ctx.setFillColor(CGColor(gray: 0, alpha: 1))
+        for area in Annotation.hiddenAreas(annotations) { ctx.fill(area.rect.insetBy(dx: -1, dy: -1)) }
+        return ctx.makeImage()
+    }
+
+    /// A bitmap holding the selection: the screen, or the cut-out subject if `cutOut` and there is one.
+    private func renderSelection(cutOut: Bool) -> (CGContext, CGRect)? {
         let sel = selection.integral.intersection(bounds)
         let pw = Int(sel.width * scale), ph = Int(sel.height * scale)
         guard pw > 0, ph > 0,
@@ -670,20 +702,17 @@ final class OverlayView: NSView, NSTextFieldDelegate {
                                   bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue)
         else { return nil }
 
-        if annotated, let cutout, cutoutRect == sel {
+        if cutOut, let cutout, cutoutRect == sel {
             ctx.draw(cutout, in: CGRect(x: 0, y: 0, width: pw, height: ph))
         } else {
             ctx.draw(crop, in: CGRect(x: 0, y: 0, width: pw, height: ph))
         }
-        if annotated {
-            ctx.translateBy(x: 0, y: CGFloat(ph))
-            ctx.scaleBy(x: scale, y: -scale)
-            ctx.translateBy(x: -sel.minX, y: -sel.minY)
-            NSGraphicsContext.saveGraphicsState()
-            NSGraphicsContext.current = NSGraphicsContext(cgContext: ctx, flipped: true)
-            annotations.forEach { $0.draw() }
-            NSGraphicsContext.restoreGraphicsState()
-        }
-        return ctx.makeImage()
+        return (ctx, sel)
+    }
+
+    private func flipToViewPoints(_ ctx: CGContext, _ sel: CGRect) {
+        ctx.translateBy(x: 0, y: CGFloat(ctx.height))
+        ctx.scaleBy(x: scale, y: -scale)
+        ctx.translateBy(x: -sel.minX, y: -sel.minY)
     }
 }

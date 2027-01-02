@@ -64,6 +64,104 @@ enum SelfTest {
         print(ok ? "PASS: preset fills gaps and explicit values win" : "FAIL: preset merge gave \(request)")
     }
 
+    /// `CopyVista --selftest-pixelate [dir]`: pixelates fake private text in the real capture view, then runs the
+    /// real reading, naming and search on what the app would read. Fails if any of that text comes through.
+    /// Needs no permission and doesn't touch your screenshot index.
+    @MainActor
+    static func pixelate() async -> Bool {
+        _ = NSApplication.shared
+        let dir = CommandLine.arguments.drop { $0 != "--selftest-pixelate" }.dropFirst().first ?? NSTemporaryDirectory()
+        var passed = true
+        func check(_ ok: Bool, _ what: String) {
+            print("\(ok ? "PASS" : "FAIL"): \(what)")
+            if !ok { passed = false }
+        }
+
+        // A 900x560 point screen at 2x: long lines of "private" text, each at a different size, then public text.
+        let w: CGFloat = 900, h: CGFloat = 560, scale: CGFloat = 2
+        let ctx = CGContext(data: nil, width: Int(w * scale), height: Int(h * scale), bitsPerComponent: 8, bytesPerRow: 0,
+                            space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                            bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue)!
+        ctx.setFillColor(NSColor.white.cgColor)
+        ctx.fill(CGRect(x: 0, y: 0, width: w * scale, height: h * scale))
+        ctx.translateBy(x: 0, y: h * scale)
+        ctx.scaleBy(x: scale, y: -scale)
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = NSGraphicsContext(cgContext: ctx, flipped: true)
+        /// Draws one line and returns the area it covers.
+        func write(_ text: String, _ size: CGFloat, y: CGFloat) -> CGRect {
+            let s = NSAttributedString(string: text, attributes: [.font: NSFont.systemFont(ofSize: size), .foregroundColor: NSColor.black])
+            s.draw(at: CGPoint(x: 40, y: y))
+            return CGRect(origin: CGPoint(x: 40, y: y), size: s.size()).insetBy(dx: -4, dy: -2)
+        }
+        let secrets = [
+            write("Zebulon Quarterly Merger Codename", 40, y: 30),
+            write("password: hunter-walrus-8821 for the admin account", 20, y: 110),
+            write("patient Marigold Thistlewood born in Reykjavik", 13, y: 165),
+        ]
+        _ = write("Acme invoice 4821 total due", 28, y: 300)
+        _ = write("Thank you for your business", 20, y: 360)
+        NSGraphicsContext.restoreGraphicsState()
+        let screen = ctx.makeImage()!
+        let words = ["zebulon", "merger", "codename", "hunter", "walrus", "8821", "marigold", "thistlewood", "reykjavik"]
+        func found(in text: String) -> [String] { words.filter { text.localizedCaseInsensitiveContains($0) } }
+
+        func view() -> OverlayView {
+            let v = OverlayView(frame: CGRect(x: 0, y: 0, width: w, height: h), snapshot: screen, scale: scale)
+            v.debugSelect(v.bounds)
+            return v
+        }
+
+        // Control: without pixelation every private word is read, so the checks below mean something.
+        let control = await AINamer.read(view().renderReadable()!).text
+        check(found(in: control).count == words.count, "without pixelation the private words are read (\(found(in: control).count) of \(words.count))")
+
+        /// What an AI tool could get from this drawing: the index text, the names, and search results.
+        func examine(_ label: String, _ v: OverlayView) async {
+            // Other annotations, drawn across the public text, must not spoil reading it.
+            v.debugAddShape(.line, CGRect(x: 40, y: 318, width: 400, height: 0))
+            v.debugAddShape(.arrow, CGRect(x: 600, y: 450, width: -250, height: -90))
+            let readable = v.renderReadable()!, saved = v.renderImage(annotated: true)!
+            try? Saver.pngData(readable)?.write(to: URL(fileURLWithPath: "\(dir)/pixelate-\(label)-readable.png"))
+            try? Saver.pngData(saved)?.write(to: URL(fileURLWithPath: "\(dir)/pixelate-\(label)-saved.png"))
+
+            let reading = await AINamer.read(readable)
+            check(found(in: reading.text).isEmpty, "\(label): private text is not indexed \(found(in: reading.text))")
+            check(reading.text.localizedCaseInsensitiveContains("invoice 4821") && reading.text.localizedCaseInsensitiveContains("your business"),
+                  "\(label): public text is still indexed")
+            // Both namers: Apple Intelligence where this Mac has it, and the fallback.
+            let names = [await AINamer.analyze(reading: reading, appName: "Safari"),
+                         AINamer.heuristic(text: reading.text, labels: reading.labels, appName: "Safari")]
+            let named = names.map { "\(Saver.sanitize($0.category))/\(Saver.sanitize($0.name))" }
+            check(named.allSatisfy { found(in: $0).isEmpty }, "\(label): file and folder names are clean \(named)")
+            let entry = IndexEntry(id: "1", path: "/tmp/x.png", name: Saver.sanitize(names[0].name), category: names[0].category, app: "Safari",
+                                   date: Date(), width: readable.width, height: readable.height, text: reading.text, labels: reading.labels)
+            let hits = words.filter { !ScreenshotIndex.search([entry], query: $0, app: nil, category: nil, days: nil, limit: 5).isEmpty }
+            check(hits.isEmpty, "\(label): search finds no private word \(hits)")
+            // The saved picture goes to AI tools too, and is read again if the index is ever rebuilt.
+            let inPicture = found(in: AINamer.vision(saved).text)
+            check(inPicture.isEmpty, "\(label): private text can't be read from the saved picture \(inPicture)")
+        }
+
+        for width in [CGFloat(1), 4] {
+            let v = view()
+            v.adjustWidth(by: Int(width) - Int(v.lineWidth))
+            secrets.forEach { v.debugAddPixelate($0) }
+            await examine("pixelated, stroke \(Int(width))", v)
+        }
+        // A magnifier over pixelated text, added before or after it, must not bring the text back.
+        for magnifierFirst in [true, false] {
+            let v = view()
+            let detail = CGRect(x: 120, y: 112, width: 220, height: 24)
+            if magnifierFirst { v.debugAddMagnifier(detail) }
+            secrets.forEach { v.debugAddPixelate($0) }
+            if !magnifierFirst { v.debugAddMagnifier(detail) }
+            await examine(magnifierFirst ? "magnifier then pixelate" : "pixelate then magnifier", v)
+        }
+        print(passed ? "PASS: all pixelation checks" : "FAIL: some pixelation checks")
+        return passed
+    }
+
     /// `CopyVista --selftest-shadow out.png`: draws a fake window with a menu, adds the shadow and the docs-light look,
     /// so the result can be checked by eye without Screen Recording access.
     static func shadow() {
@@ -121,7 +219,7 @@ enum SelfTest {
         out.translateBy(x: 0, y: CGFloat(h)); out.scaleBy(x: 1, y: -1)
         NSGraphicsContext.saveGraphicsState()
         NSGraphicsContext.current = NSGraphicsContext(cgContext: out, flipped: true)
-        [rect, arrow, text].forEach { $0.draw() }
+        [rect, arrow, text].forEach { $0.draw(in: []) }
         NSGraphicsContext.restoreGraphicsState()
         let path = CommandLine.arguments.drop { $0 != "--selftest" }.dropFirst().first ?? NSTemporaryDirectory() + "copyvista-selftest.png"
         try? Saver.pngData(out.makeImage()!)?.write(to: URL(fileURLWithPath: path))

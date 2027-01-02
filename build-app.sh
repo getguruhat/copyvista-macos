@@ -13,7 +13,7 @@ cp .build/release/CopyVista "$APP/Contents/MacOS/CopyVista"
 cp CopyVistaIcon.png CopyVistaIcon.icns "$APP/Contents/Resources/"
 cp AppInfo.plist "$APP/Contents/Info.plist"
 codesign --force --sign "${CODESIGN_IDENTITY:--}" "$APP"
-zsh "$ROOT/../../../tools/create-dmg-installer.sh" "$APP" "CopyVista" "$ROOT/CopyVista-1.0.0-Installer.dmg"
+zsh "$ROOT/../../../tools/create-dmg-installer.sh" "$APP" "CopyVista" "$ROOT/CopyVista-1.0.1-Installer.dmg"
 if [[ "${1:-}" == "--install" ]]; then
   pkill -x CopyVista || true
   rm -rf /Applications/CopyVista.app

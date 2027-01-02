@@ -80,8 +80,32 @@ final class Annotation {
 
     var font: NSFont { .systemFont(ofSize: 10 + width * 4, weight: .semibold) }
 
-    /// Draws into the current NSGraphicsContext (which must be flipped).
-    func draw() {
+    /// Magnifier only: where the zoomed copy is drawn.
+    var inset: CGRect {
+        CGRect(x: rect.midX - rect.width * zoom / 2, y: rect.midY - rect.height * zoom / 2,
+               width: rect.width * zoom, height: rect.height * zoom)
+    }
+
+    /// Every area whose content the pixelate tool hid, each with the stroke width that sets its block size.
+    static func hiddenAreas(_ annotations: [Annotation]) -> [(rect: CGRect, width: CGFloat)] {
+        var areas: [(CGRect, CGFloat)] = []
+        for (i, a) in annotations.enumerated() where a.kind == .pixelate {
+            areas.append((a.rect, a.width))
+            // Pixelating a magnified copy hides that detail from the picture, so hide it at its source too.
+            for m in annotations[..<i] where m.kind == .magnifier {
+                let seen = a.rect.intersection(m.inset)
+                guard !seen.isEmpty else { continue }
+                areas.append((CGRect(x: m.rect.midX + (seen.minX - m.inset.midX) / m.zoom,
+                                     y: m.rect.midY + (seen.minY - m.inset.midY) / m.zoom,
+                                     width: seen.width / m.zoom, height: seen.height / m.zoom), a.width))
+            }
+        }
+        return areas
+    }
+
+    /// Draws into the current NSGraphicsContext (which must be flipped). `all` is the whole drawing, so a
+    /// magnifier can leave out what was pixelated.
+    func draw(in all: [Annotation]) {
         color.setStroke()
         color.setFill()
         switch kind {
@@ -108,7 +132,7 @@ final class Annotation {
         case .marker:
             strokePolyline(width: width * 4, alpha: 0.4, cap: .butt)
         case .magnifier:
-            drawMagnifier()
+            drawMagnifier(hidden: Annotation.hiddenAreas(all))
         case .pixelate:
             drawPixelate()
         case .text:
@@ -118,15 +142,15 @@ final class Annotation {
     }
 
     /// The dragged rectangle is the area to magnify; the zoomed copy is drawn over it, centred, in a rounded frame.
-    private func drawMagnifier() {
+    private func drawMagnifier(hidden: [(rect: CGRect, width: CGFloat)]) {
         let area = rect
         guard area.width > 2, area.height > 2, let source else { return }
-        let inset = CGRect(x: area.midX - area.width * zoom / 2, y: area.midY - area.height * zoom / 2,
-                           width: area.width * zoom, height: area.height * zoom)
+        let inset = self.inset
         let pixels = CGRect(x: area.minX * pixelScale, y: area.minY * pixelScale,
                             width: area.width * pixelScale, height: area.height * pixelScale)
             .integral.intersection(CGRect(x: 0, y: 0, width: source.width, height: source.height))
-        guard !pixels.isEmpty, let crop = source.cropping(to: pixels) else { return }
+        guard !pixels.isEmpty, let original = source.cropping(to: pixels),
+              let crop = redacted(original, at: pixels, hidden: hidden) else { return }
         let radius = min(14, min(inset.width, inset.height) / 5)
         let frame = NSBezierPath(roundedRect: inset, xRadius: radius, yRadius: radius)
 
@@ -147,6 +171,35 @@ final class Annotation {
         color.setStroke()
         frame.lineWidth = max(2, width)
         frame.stroke()
+    }
+
+    /// The magnifier copies from the screen snapshot, so pixelated areas are pixelated in the copy too.
+    /// Nil (draw nothing) if that can't be done.
+    private func redacted(_ crop: CGImage, at pixels: CGRect, hidden: [(rect: CGRect, width: CGFloat)]) -> CGImage? {
+        let seen = CGRect(x: pixels.minX / pixelScale, y: pixels.minY / pixelScale,
+                          width: pixels.width / pixelScale, height: pixels.height / pixelScale)
+        let covers = hidden.filter { $0.rect.insetBy(dx: -1, dy: -1).intersects(seen) }
+        guard !covers.isEmpty else { return crop }
+        guard let ctx = CGContext(data: nil, width: crop.width, height: crop.height, bitsPerComponent: 8, bytesPerRow: 0,
+                                  space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                                  bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue)
+        else { return nil }
+        ctx.draw(crop, in: CGRect(x: 0, y: 0, width: crop.width, height: crop.height))
+        ctx.translateBy(x: 0, y: CGFloat(crop.height))
+        ctx.scaleBy(x: pixelScale, y: -pixelScale)
+        ctx.translateBy(x: -seen.minX, y: -seen.minY)
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = NSGraphicsContext(cgContext: ctx, flipped: true)
+        for cover in covers {
+            let area = cover.rect.insetBy(dx: -1, dy: -1)
+            let mosaic = Annotation(kind: .pixelate, color: color, width: cover.width, start: area.origin)
+            mosaic.end = CGPoint(x: area.maxX, y: area.maxY)
+            mosaic.source = source
+            mosaic.pixelScale = pixelScale
+            mosaic.drawPixelate()
+        }
+        NSGraphicsContext.restoreGraphicsState()
+        return ctx.makeImage()
     }
 
     /// Redaction: the dragged area is replaced with large blocks of its average colour. The original
